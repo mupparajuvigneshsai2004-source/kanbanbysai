@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Deals CRM • Kanban Dashboard</title>
+  
+  <!-- Tailwind CSS (CDN) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          boxShadow: {
+            glow: '0 0 0 2px rgba(255,255,255,0.2), 0 0 30px rgba(99,102,241,0.6)',
+          },
+          animation: {
+            shine: 'shine 2.5s linear infinite',
+            pulseSlow: 'pulse 4s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+            sparkle: 'sparkle 2s ease-in-out infinite',
+          },
+          keyframes: {
+            shine: {
+              '0%': { backgroundPosition: '-200% 0' },
+              '100%': { backgroundPosition: '200% 0' }
+            },
+            sparkle: {
+              '0%, 100%': { opacity: 0.5, transform: 'translateY(0) scale(1)' },
+              '50%': { opacity: 1, transform: 'translateY(-2px) scale(1.03)' }
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    :root{
+      --bg1:#0b1020; --bg2:#141a33; --card:#0f1429cc; --line:#ffffff14; --ring:#8b5cf6; --win:#22c55e; --lose:#ef4444;
+    }
+    html, body { height: 100%; }
+    body {
+      background: radial-gradient(1200px 600px at 10% 10%, #1f254d 0%, transparent 50%),
+                  radial-gradient(1200px 600px at 90% 20%, #0ea5e9 0%, transparent 50%),
+                  linear-gradient(120deg, var(--bg1), var(--bg2));
+      color: #e5e7eb;
+      overflow-x: hidden;
+    }
+    /* Glassy cards */
+    .glass { backdrop-filter: blur(10px); background: var(--card); border: 1px solid var(--line); }
+    /* Shiny border */
+    .shiny {
+      position: relative;
+      overflow: hidden;
+      background-image: linear-gradient(110deg, rgba(255,255,255,.06) 0%, rgba(255,255,255,.12) 15%, rgba(255,255,255,.06) 30%),
+                        linear-gradient(90deg, #2dd4bf, #60a5fa, #a78bfa, #f472b6);
+      background-size: 200% 100%, 200% 100%;
+      background-blend-mode: overlay;
+      animation: shine 5s linear infinite;
+    }
+    .btn-shiny::after{
+      content:""; position:absolute; inset:-1px; pointer-events:none; border-radius:1rem;
+      background: linear-gradient(90deg, transparent, rgba(255,255,255,.4), transparent);
+      transform: translateX(-100%);
+      animation: btnshine 2.8s infinite;
+    }
+    @keyframes btnshine { 0% { transform: translateX(-120%);} 60%{ transform: translateX(120%);} 100%{ transform: translateX(120%);} }
+
+    .drag-over { outline: 2px dashed #93c5fd; outline-offset: -6px; }
+
+    /* Shake / rumble effect */
+    .rumble { animation: rumble 0.4s ease-in-out 0s 1; }
+    @keyframes rumble { 0%{transform:translateX(0)} 25%{transform:translateX(-6px)} 50%{transform:translateX(6px)} 75%{transform:translateX(-3px)} 100%{transform:translateX(0)} }
+
+    /* Confetti canvas sits on top */
+    #confetti { position: fixed; inset: 0; pointer-events: none; z-index: 60; }
+
+    /* Modal */
+    .modal { position: fixed; inset: 0; display:none; place-items:center; z-index:50; }
+    .modal.open { display:grid; }
+
+    /* Scrollbar tweak */
+    ::-webkit-scrollbar { height: 10px; width: 10px; }
+    ::-webkit-scrollbar-thumb { background: #30385e; border-radius: 8px; }
+  </style>
+</head>
+<body class="min-h-full">
+  <!-- Confetti canvas -->
+  <canvas id="confetti"></canvas>
+
+  <header class="sticky top-0 z-30 border-b border-white/10 backdrop-blur-lg bg-black/20">
+    <div class="max-w-7xl mx-auto px-4 py-4 flex items-center gap-3">
+      <div class="w-10 h-10 rounded-2xl shiny shadow-glow"></div>
+      <div class="flex-1">
+        <h1 class="text-2xl font-bold tracking-tight">Deals CRM – Kanban Dashboard</h1>
+        <p class="text-xs text-white/60">Drag cards between stages • Click a card to edit • Double‑click to quick view</p>
+      </div>
+      <button id="btnAdd" class="relative btn-shiny rounded-xl px-4 py-2 font-semibold bg-indigo-600 hover:bg-indigo-500 shadow-glow">+ New Deal</button>
+      <button id="btnClear" class="rounded-xl px-3 py-2 text-xs bg-white/10 hover:bg-white/20 border border-white/10">Reset Demo</button>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto p-4">
+    <div id="board" class="grid grid-cols-1 md:grid-cols-5 gap-4"></div>
+  </main>
+
+  <!-- Add/Edit Modal -->
+  <div id="dealModal" class="modal">
+    <div class="absolute inset-0 bg-black/60" data-close></div>
+    <div class="glass rounded-2xl w-[min(600px,92vw)] p-6 relative">
+      <h2 id="modalTitle" class="text-xl font-semibold mb-4">New Deal</h2>
+      <form id="dealForm" class="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <input type="hidden" name="id" />
+        <label class="md:col-span-2 text-sm">Title
+          <input required name="title" class="w-full mt-1 rounded-xl bg-white/5 border border-white/10 px-3 py-2" placeholder="e.g., ACME Yearly Subscription" />
+        </label>
+        <label class="text-sm">Value ($)
+          <input name="value" type="number" step="0.01" class="w-full mt-1 rounded-xl bg-white/5 border border-white/10 px-3 py-2" placeholder="10000" />
+        </label>
+        <label class="text-sm">Probability (%)
+          <input name="prob" type="number" min="0" max="100" class="w-full mt-1 rounded-xl bg-white/5 border border-white/10 px-3 py-2" placeholder="50" />
+        </label>
+        <label class="text-sm">Company
+          <input name="company" class="w-full mt-1 rounded-xl bg-white/5 border border-white/10 px-3 py-2" placeholder="ACME Corp" />
+        </label>
+        <label class="text-sm">Contact
+          <input name="contact" class="w-full mt-1 rounded-xl bg-white/5 border border-white/10 px-3 py-2" placeholder="Jane Doe" />
+        </label>
+        <label class="md:col-span-2 text-sm">Notes
+          <textarea name="notes" rows="3" class="w-full mt-1 rounded-xl bg-white/5 border border-white/10 px-3 py-2" placeholder="Context, next steps, etc."></textarea>
+        </label>
+        <div class="md:col-span-2 flex items-center justify-between mt-2">
+          <div class="flex items-center gap-2 text-xs text-white/60">
+            <span class="inline-block w-2 h-2 rounded-full bg-sky-400 animate-sparkle"></span>
+            <span>Auto‑saved to your browser</span>
+          </div>
+          <div class="flex gap-2">
+            <button type="button" data-close class="rounded-xl px-4 py-2 bg-white/10 hover:bg-white/20">Cancel</button>
+            <button id="btnDelete" type="button" class="hidden rounded-xl px-4 py-2 bg-red-500/80 hover:bg-red-500">Delete</button>
+            <button class="relative btn-shiny rounded-xl px-4 py-2 font-semibold bg-emerald-600 hover:bg-emerald-500 shadow-glow">Save</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <template id="cardTemplate">
+    <article class="deal glass rounded-xl p-3 space-y-2 cursor-grab active:cursor-grabbing hover:shadow-glow transition-shadow">
+      <header class="flex items-center justify-between gap-2">
+        <h3 class="title font-semibold leading-tight"></h3>
+        <span class="value text-xs px-2 py-0.5 rounded-full bg-white/10 border border-white/10"></span>
+      </header>
+      <div class="meta text-xs text-white/70"></div>
+      <footer class="flex items-center justify-between text-[11px] text-white/60">
+        <span class="company"></span>
+        <span class="prob"></span>
+      </footer>
+    </article>
+  </template>
+
+  <script>
+  // --------------------------- Utilities & State ---------------------------
+  const STAGES = ['Prospect','Qualified','Proposal','Won','Lost'];
+  const STORAGE_KEY = 'dealsCRMStateV1';
+
+  /** @type {Record<string, Deal>} */
+  let deals = {};
+
+  /** @typedef {{id:string,title:string,value:number,prob:number,company:string,contact:string,notes:string,stage:string,ts:number}} Deal */
+
+  const byId = id => document.getElementById(id);
+
+  function uid(){ return Math.random().toString(36).slice(2) + Date.now().toString(36) }
+
+  function save(){ localStorage.setItem(STORAGE_KEY, JSON.stringify(deals)); }
+  function load(){ try{ const raw = localStorage.getItem(STORAGE_KEY); if(raw) deals = JSON.parse(raw) || {}; }catch(e){ deals = {}; } }
+
+  function currency(n){ if(isNaN(n)) return ''; return new Intl.NumberFormat(undefined,{style:'currency',currency:'USD',maximumFractionDigits:0}).format(n); }
+
+  // --------------------------- Audio (Bells / Rings / Sad) ---------------------------
+  let actx; function ctx(){ if(!actx) actx = new (window.AudioContext || window.webkitAudioContext)(); return actx; }
+
+  function tone({type='sine', freq=440, dur=0.3, gain=0.08, decay=0.2}){
+    const ac = ctx(); const t0 = ac.currentTime; const o = ac.createOscillator(); const g = ac.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, t0);
+    g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(gain, t0 + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur + decay);
+    o.connect(g).connect(ac.destination); o.start(); o.stop(t0 + dur + decay);
+  }
+  function bell(){ tone({type:'triangle', freq:880, dur:0.1, gain:0.12}); setTimeout(()=>tone({type:'triangle', freq:1318, dur:0.12, gain:0.09}), 90); }
+  function ring(){ tone({type:'sine', freq:660, dur:0.12, gain:0.1}); setTimeout(()=>tone({type:'sine', freq:990, dur:0.12, gain:0.08}), 120); }
+  function sad(){ const ac = ctx(); const start = ac.currentTime; const o = ac.createOscillator(); const g = ac.createGain();
+    o.type='sawtooth'; o.frequency.setValueAtTime(600, start); o.frequency.exponentialRampToValueAtTime(120, start+0.7);
+    g.gain.setValueAtTime(0.12, start); g.gain.exponentialRampToValueAtTime(0.0001, start+0.8);
+    o.connect(g).connect(ac.destination); o.start(); o.stop(start+0.82);
+  }
+
+  // --------------------------- Confetti ---------------------------
+  const confettiCanvas = byId('confetti');
+  const cfx = confettiCanvas.getContext('2d');
+  let confettiParticles = [];
+  function resizeConfetti(){ confettiCanvas.width = innerWidth; confettiCanvas.height = innerHeight; }
+  addEventListener('resize', resizeConfetti); resizeConfetti();
+
+  function throwConfetti(x = innerWidth/2, y = innerHeight/3){
+    const colors = ['#22c55e','#60a5fa','#eab308','#f472b6','#a78bfa','#34d399'];
+    for(let i=0;i<150;i++){
+      confettiParticles.push({
+        x, y, vx: (Math.random()-0.5)*6, vy: (Math.random()*-6)-4,
+        g: 0.15 + Math.random()*0.2,
+        s: 2 + Math.random()*4, r: Math.random()*Math.PI, vr:(Math.random()-0.5)*0.2,
+        c: colors[(Math.random()*colors.length)|0], life: 120 + Math.random()*60
+      });
+    }
+    if(!confettiAnimating) animateConfetti();
+  }
+  let confettiAnimating = false;
+  function animateConfetti(){
+    confettiAnimating = true;
+    cfx.clearRect(0,0,confettiCanvas.width, confettiCanvas.height);
+    confettiParticles.forEach(p=>{
+      p.vy += p.g; p.x += p.vx; p.y += p.vy; p.r += p.vr; p.life--;
+      cfx.save(); cfx.translate(p.x, p.y); cfx.rotate(p.r); cfx.fillStyle = p.c;
+      cfx.fillRect(-p.s/2, -p.s/2, p.s, p.s);
+      cfx.restore();
+    });
+    confettiParticles = confettiParticles.filter(p=>p.life>0 && p.y < innerHeight+40);
+    if(confettiParticles.length){ requestAnimationFrame(animateConfetti); } else { confettiAnimating = false; }
+  }
+
+  // --------------------------- Rendering ---------------------------
+  const board = byId('board');
+
+  function stageHeader(name){
+    const color = name==='Won' ? 'text-emerald-400' : name==='Lost' ? 'text-rose-400' : 'text-sky-300';
+    const badge = name==='Won' ? 'bg-emerald-500/10 border-emerald-500/20' : name==='Lost' ? 'bg-rose-500/10 border-rose-500/20' : 'bg-white/5 border-white/10';
+    return `<div class="flex items-center justify-between mb-3">
+      <h2 class="font-semibold ${color}">${name}</h2>
+      <span class="count text-xs px-2 py-0.5 rounded-full border ${badge}">0</span>
+    </div>`
+  }
+
+  function render(){
+    // columns
+    board.innerHTML = '';
+    STAGES.forEach(stage => {
+      const col = document.createElement('section');
+      col.className = 'column glass rounded-2xl p-3 min-h-[260px] flex flex-col';
+      col.dataset.stage = stage;
+      col.innerHTML = stageHeader(stage) + `<div class="list space-y-3 flex-1" data-list></div>`;
+      board.appendChild(col);
+
+      // dragover styling
+      col.addEventListener('dragover', e=>{ e.preventDefault(); col.classList.add('drag-over'); });
+      col.addEventListener('dragleave', ()=> col.classList.remove('drag-over'));
+      col.addEventListener('drop', e=>{ e.preventDefault(); col.classList.remove('drag-over'); const id = e.dataTransfer.getData('text/plain'); moveDeal(id, stage); });
+    });
+
+    // cards
+    const counts = {}; STAGES.forEach(s=>counts[s]=0);
+    Object.values(deals).sort((a,b)=>b.ts-a.ts).forEach(d => {
+      const card = createCard(d);
+      const col = board.querySelector(`.column[data-stage="${d.stage}"] [data-list]`);
+      if(col) { col.appendChild(card); counts[d.stage]++; }
+    });
+    // update counts
+    board.querySelectorAll('.column').forEach(col=>{
+      const stage = col.dataset.stage; col.querySelector('.count').textContent = counts[stage]||0;
+    })
+  }
+
+  function createCard(d){
+    const tpl = byId('cardTemplate');
+    const node = tpl.content.firstElementChild.cloneNode(true);
+    node.id = d.id;
+    node.draggable = true;
+    node.querySelector('.title').textContent = d.title;
+    node.querySelector('.value').textContent = d.value? currency(d.value): '';
+    node.querySelector('.meta').textContent = d.contact? `${d.contact}`: '';
+    node.querySelector('.company').textContent = d.company || '';
+    node.querySelector('.prob').textContent = (d.prob||d.prob===0) ? `${d.prob}%` : '';
+
+    node.addEventListener('dragstart', e=>{ e.dataTransfer.setData('text/plain', d.id); setTimeout(()=> node.classList.add('opacity-50'),0); });
+    node.addEventListener('dragend', ()=> node.classList.remove('opacity-50'));
+
+    node.addEventListener('click', ()=> openModal(d));
+    node.addEventListener('dblclick', ()=> quickPeek(node, d));
+
+    return node;
+  }
+
+  function quickPeek(el, d){
+    el.classList.add('shadow-glow');
+    setTimeout(()=> el.classList.remove('shadow-glow'), 800);
+    const msg = `${d.title}\n${d.company?('• '+d.company+'\n'):''}${d.contact?('• '+d.contact+'\n'):''}${d.value?('• '+currency(d.value)+'\n'):''}${d.prob?('• '+d.prob+'%\n'):''}`;
+    navigator.vibrate?.(20);
+    if(Notification?.permission==='granted'){ new Notification('Deal peek', { body: msg }); }
+  }
+
+  // --------------------------- CRUD ---------------------------
+  function openModal(d){
+    const modal = byId('dealModal'); const form = byId('dealForm'); const delBtn = byId('btnDelete');
+    modal.classList.add('open');
+    byId('modalTitle').textContent = d? 'Edit Deal' : 'New Deal';
+    delBtn.classList.toggle('hidden', !d);
+    form.reset();
+    form.id.value = d?.id || '';
+    form.title.value = d?.title || '';
+    form.value.value = d?.value ?? '';
+    form.prob.value = d?.prob ?? '';
+    form.company.value = d?.company || '';
+    form.contact.value = d?.contact || '';
+    form.notes.value = d?.notes || '';
+    form.dataset.stage = d?.stage || STAGES[0];
+  }
+
+  function closeModal(){ byId('dealModal').classList.remove('open'); }
+
+  function upsertFromForm(e){
+    e.preventDefault(); const f = e.target;
+    const id = f.id.value || uid();
+    const payload = {
+      id,
+      title: f.title.value.trim(),
+      value: Number(f.value.value) || 0,
+      prob: Math.max(0, Math.min(100, Number(f.prob.value)||0)),
+      company: f.company.value.trim(),
+      contact: f.contact.value.trim(),
+      notes: f.notes.value.trim(),
+      stage: deals[id]?.stage || f.dataset.stage || STAGES[0],
+      ts: deals[id]?.ts || Date.now()
+    };
+    if(!payload.title){
+      // shake form for failure
+      f.classList.add('rumble'); setTimeout(()=> f.classList.remove('rumble'), 420);
+      sad();
+      return;
+    }
+    deals[id] = payload; save(); render(); closeModal();
+    ring();
+  }
+
+  function deleteDeal(){
+    const form = byId('dealForm'); const id = form.id.value; if(!id) return;
+    delete deals[id]; save(); render(); closeModal(); sad(); flash('#2b0d12');
+  }
+
+  function moveDeal(id, stage){
+    const d = deals[id]; if(!d) return; const old = d.stage; d.stage = stage; d.ts = Date.now(); save(); render();
+    if(stage==='Won' && old!=='Won'){ bell(); throwConfetti(); flash('#052b18'); }
+    if(stage==='Lost' && old!=='Lost'){ sad(); screenShake(); flash('#2b0d12'); }
+  }
+
+  function flash(color){
+    const f = document.createElement('div');
+    f.style.position='fixed'; f.style.inset='0'; f.style.background=color; f.style.opacity='0.2'; f.style.pointerEvents='none'; f.style.zIndex='40';
+    document.body.appendChild(f); setTimeout(()=> f.remove(), 120);
+  }
+  function screenShake(){
+    document.body.classList.add('rumble'); setTimeout(()=> document.body.classList.remove('rumble'), 480);
+  }
+
+  // --------------------------- Init & Demo Data ---------------------------
+  function ensureDemo(){
+    if(Object.keys(deals).length) return;
+    const seed = [
+      { title:'ACME – Pilot', value:3500, prob:20, company:'ACME', contact:'Jane', notes:'Intro booked', stage:'Prospect' },
+      { title:'Globex – Upgrade', value:12000, prob:55, company:'Globex', contact:'Sam', notes:'Needs discount', stage:'Qualified' },
+      { title:'Initech – Annual', value:22000, prob:70, company:'Initech', contact:'Peter', notes:'Legal review', stage:'Proposal' },
+    ];
+    seed.forEach(s=>{ const id = uid(); deals[id] = { id, ...s, ts: Date.now() - Math.random()*1e6 }; });
+    save();
+  }
+
+  function requestNotif(){ if('Notification' in window && Notification.permission==='default'){ Notification.requestPermission?.(); } }
+
+  // --------------------------- Events ---------------------------
+  byId('btnAdd').addEventListener('click', ()=> openModal());
+  byId('btnClear').addEventListener('click', ()=>{ if(confirm('Clear all deals and load demo data?')){ deals={}; save(); ensureDemo(); render(); } });
+
+  byId('dealForm').addEventListener('submit', upsertFromForm);
+  byId('btnDelete').addEventListener('click', deleteDeal);
+  byId('dealModal').addEventListener('click', e=>{ if(e.target.matches('[data-close]')) closeModal(); });
+  addEventListener('keydown', e=>{ if(e.key==='Escape') closeModal(); });
+
+  // --------------------------- Boot ---------------------------
+  load(); ensureDemo(); render(); requestNotif();
+  </script>
+</body>
+</html>
